@@ -27,13 +27,17 @@ or Odia, drawn glyph by glyph by a diffusion model.
   retrieves the closest real Indic font for your description. Srijika then
   redraws an OFL template font in that style and rebuilds a working font
   (shaping, conjuncts and matras preserved).
-- **Draft or full font**: drafts restyle 30 glyphs. Signed-in users can
-  render the full font, which takes several GPU minutes (PRO quota recommended).
+- **Draft or full font**: a draft restyles 30 glyphs in about a GPU minute.
+  A full font (210–1150 glyphs depending on script) takes roughly 5–25 GPU
+  minutes and runs as one GPU task, so it needs a Hugging Face PRO quota.
 - **Parametric axes**: weight, counter and em-fill give a small family
   from one generation.
 - **Preset gallery** and **donor search** for exploring the corpus.
 
-Runs on ZeroGPU. GPU time counts against the visitor's daily ZeroGPU quota.
+Runs on ZeroGPU. GPU time counts against the visitor's daily ZeroGPU quota
+(anonymous 2 min, free 5 min, PRO 40 min). ZeroGPU only charges the time a
+job actually uses, but a job starts only if your remaining quota covers its
+reserved maximum (up to ~38 min for the largest full fonts).
 
 ## API
 
@@ -47,7 +51,9 @@ donor, status, specimen, ttf, _, _ = client.predict(
 print(status, ttf)  # ttf = local path of the downloaded font
 ```
 
-Full fonts need a signed-in browser session, so API calls render drafts.
+Pass `"Full font"` instead of `"Draft"` for a complete font; it is billed
+to the token's ZeroGPU quota (PRO recommended). In the browser, sign in to
+render a full font.
 
 ## License
 

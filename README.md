@@ -34,7 +34,7 @@ template glyph tile (128 px) ──────────▶ UNet diffusion (v
 
 | module | role |
 |---|---|
-| `srijika/pipeline.py` | `Pipeline.restyle()`: refs → TTF, all stages |
+| `srijika/pipeline.py` | `Pipeline.restyle()` = `draw()` (GPU stages) + `build()` (CPU stages) |
 | `srijika/generator.py`, `model.py` | diffusion UNet + style encoder, DDIM sampler |
 | `srijika/content.py` | content-identity gate, gated generation, cluster verify/repair |
 | `srijika/harmonize.py` | stroke-weight and baseline harmonization |
@@ -45,10 +45,13 @@ template glyph tile (128 px) ──────────▶ UNet diffusion (v
 | `srijika/specimen.py`, `parametric.py` | specimens and weight/counter/em-fill axes |
 | `space/` | the Hugging Face ZeroGPU Space |
 
-GPU work goes through three primitives (`gpu_generate`, `gpu_gate_embed`,
-`gpu_critic_embed`) that take and return CPU tensors. A host can run them
-somewhere else; the Space runs each one in a ZeroGPU `@spaces.GPU` call, so
-only real GPU time is billed and a full font is a series of short calls.
+`Pipeline.draw()` holds every GPU stage (diffusion, content gate, harmonize,
+critic) and returns plain arrays; `Pipeline.build()` traces, assembles and
+cluster-checks on CPU. The Space runs `draw()` as a single ZeroGPU
+`@spaces.GPU` task per request, sized to the glyph count. A deadline makes
+optional refinement (gate retries, weight regeneration) stop early rather
+than overrun, and `build()` runs outside the GPU task so CPU work is not
+billed as GPU time.
 
 ## Using the hosted model
 
@@ -60,6 +63,9 @@ donor, status, specimen, ttf, _, _ = client.predict(
     "a heavy rounded poster font", "devanagari", "Draft", 4.5, 7,
     api_name="/generate")
 ```
+
+`"Full font"` instead of `"Draft"` renders every glyph: roughly 5–25 GPU
+minutes depending on the script, billed to your ZeroGPU quota (PRO).
 
 ## Running locally (weight holders only)
 

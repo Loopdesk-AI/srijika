@@ -203,7 +203,8 @@ def gated_generate(make_gen, gate: GateSession,
                    content: dict[str, torch.Tensor],
                    anchors: dict[str, np.ndarray],
                    refs: torch.Tensor, guidance: float, seed: int,
-                   ladder: tuple[float, ...] | None = None
+                   ladder: tuple[float, ...] | None = None,
+                   can_gen: Callable[[int], bool] | None = None
                    ) -> tuple[dict, dict]:
     """Generate all tiles, then content-gate and retry failures down a
     guidance ladder (style pressure down, content fidelity up). Tiles that
@@ -211,6 +212,7 @@ def gated_generate(make_gen, gate: GateSession,
 
     make_gen(g) -> object with .generate(content, refs, seed) at guidance g.
     refs is [K,3,224,224], shared by every glyph.
+    can_gen(n) -> False skips the remaining retries (time budget).
     """
     if ladder is None:
         ladder = (round(guidance * 0.6, 2), 2.0, 1.2)
@@ -224,6 +226,9 @@ def gated_generate(make_gen, gate: GateSession,
     for attempt, gg in enumerate(ladder):
         bad = [w["glyph"] for w in rep["wrong"]]
         if not bad:
+            break
+        if can_gen is not None and not can_gen(len(bad)):
+            report["skipped_retries"] = len(ladder) - attempt
             break
         c2 = torch.stack([content[n] for n in bad])
         g2 = make_gen(gg).generate(c2, refs, seed=seed + 1000 * (attempt + 1))

@@ -240,7 +240,8 @@ def harmonize_weights(make_gen, gate,
                       refs: torch.Tensor,
                       tiles: dict[str, np.ndarray],
                       guidance: float, seed: int,
-                      n_template: int = 0) -> tuple[dict, dict]:
+                      n_template: int = 0,
+                      can_gen=None) -> tuple[dict, dict]:
     """Regenerate weight outliers best-of-N; keep the candidate that the
     content gate accepts and whose thickness lands closest to the font
     median. Never trades content correctness for weight: if no candidate
@@ -262,6 +263,7 @@ def harmonize_weights(make_gen, gate,
 
     make_gen(g) -> generator, same contract as content.gated_generate;
     refs is [K,3,224,224], shared by every glyph.
+    can_gen(n) -> False skips the remaining candidate rounds (time budget).
     """
     bad, rep = weight_outliers(tiles, anchors, n_template=n_template)
     report = {"outliers": len(bad), "regenerated": 0,
@@ -289,6 +291,10 @@ def harmonize_weights(make_gen, gate,
         guidances = ladders[direction][:REGEN_CANDIDATES]
         c = torch.stack([content[n] for n in group])
         for k, gg in enumerate(guidances):
+            if can_gen is not None and not can_gen(len(group)):
+                report["skipped_rounds"] = (report.get("skipped_rounds", 0)
+                                            + len(guidances) - k)
+                break
             g = make_gen(gg).generate(c, refs, seed=seed + 7000 + 131 * k)
             trial = dict(tiles)
             added = []

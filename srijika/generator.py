@@ -78,6 +78,13 @@ class Generator:
                  raster_drop: bool = False) -> torch.Tensor:
         """content [N,C,128,128] in [-1,1]; refs [K,3,224,224] (shared by
         every glyph) or [N,K,3,224,224] in [0,1] -> [N,1,128,128] on CPU."""
+        amp = torch.autocast("cuda", torch.bfloat16,
+                             enabled=self.dev.type == "cuda")
+        shared = None
+        if refs.dim() == 4:
+            # every glyph shares the refs: encode them once, not per glyph
+            with amp:
+                shared = self.style(refs.to(self.dev)[None])
         outs = []
         for i in range(0, content.shape[0], bs):
             c = content[i:i + bs].to(self.dev)
@@ -87,14 +94,11 @@ class Generator:
             if (skeleton_only or self.skeleton_only) and self.cond_ch >= 2:
                 c = c.clone()
                 c[:, 0] = -1.0
-            if refs.dim() == 4:
-                r = refs.to(self.dev)[None].expand(c.shape[0], -1, -1, -1, -1)
-            else:
-                r = refs[i:i + bs].to(self.dev)
-            amp = torch.autocast("cuda", torch.bfloat16,
-                                 enabled=self.dev.type == "cuda")
             with amp:
-                tok = self.style(r)
+                if shared is not None:
+                    tok = shared.expand(c.shape[0], -1, -1)
+                else:
+                    tok = self.style(refs[i:i + bs].to(self.dev))
                 null = self.style.null_tokens(*tok.shape[:2])
                 feats = None
                 c_in = c

@@ -8,21 +8,21 @@ served by this app.
 
 import spaces  # must come before torch initialises CUDA
 import spaces.config
+from spaces.zero.errors import ZeroGPUClientError, ZeroGPUTaskAborted
 
 import functools
 import io
 import logging
-import math
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
 import gradio as gr
 import torch
 from PIL import Image
 
-from srijika.generator import BATCH
 from srijika.pipeline import Pipeline, safe_family
 from srijika.refs import SCRIPTS, refs_from_font, refs_from_logo, template_script
 from srijika.search import DonorSearch
@@ -55,33 +55,53 @@ def _guard_parent_cuda_queries() -> None:
 _guard_parent_cuda_queries()
 
 DRAFT_GLYPHS = 30
+STEPS = 50
 UPLOADERS = {u.strip().lower() for u in
              os.environ.get("SRIJIKA_UPLOADERS", "anilpai").split(",")
              if u.strip()}
-# Seconds per 48-glyph DDIM step on a ZeroGPU slice; sets the per-call
-# @spaces.GPU duration ceiling (only actual GPU time is charged).
-SEC_PER_BATCH_STEP = float(os.environ.get("SRIJIKA_SEC_PER_BATCH_STEP", "0.3"))
-GPU_OPS = {"gpu_generate", "gpu_gate_embed", "gpu_critic_embed"}
+
+
+def _env_float(name: str, default: float) -> float:
+    return float(os.environ.get(name, default))
+
+
+# A restyle is ONE @spaces.GPU task: ZeroGPU's per-request proxy token
+# expires within minutes, so later GPU calls in the same request would be
+# refused. Its duration is an upper bound that must fit in the caller's
+# remaining quota (ZeroGPU only charges the time actually used). Measured
+# on a half RTX Pro 6000: ~16 ms per glyph per DDIM step (CFG, bf16).
+GPU_FIXED_S = _env_float("SRIJIKA_GPU_FIXED_S", 36)  # warm-up, critic, slack
+SEC_PER_GLYPH_STEP = _env_float("SRIJIKA_SEC_PER_GLYPH_STEP", 0.016)
+REFINE_FACTOR = _env_float("SRIJIKA_REFINE_FACTOR", 1.7)  # gate retries, regen
+GPU_MAX_S = _env_float("SRIJIKA_GPU_MAX_S", 1500)  # PRO tasks cap at 40 min
+GPU_SAFETY_S = _env_float("SRIJIKA_GPU_SAFETY_S", 10)
 
 PIPE = Pipeline.load(device=os.environ.get("SRIJIKA_DEVICE", "cuda"))
-PIPE.gen_chunk = int(os.environ.get("SRIJIKA_GEN_CHUNK", "192"))
 SEARCH = DonorSearch(PIPE.assets, device="cpu")
 PRESETS_DIR = PIPE.assets / "presets" if PIPE.assets else None
+for _run_name in PIPE.gates:  # cluster checks run on CPU, outside the GPU task
+    PIPE.gate_on(_run_name, "cpu")
 
 
-def _gpu_duration(name, *args):
-    if name == "gpu_generate":
-        n, steps = args[1].shape[0], args[4]
-        return int(15 + math.ceil(n / BATCH) * steps * SEC_PER_BATCH_STEP)
-    n = len(args[1] if name == "gpu_gate_embed" else args[0])
-    return int(15 + n / 50)
+def _draw_duration(refs, template, guidance, seed, limit, donor,
+                   progress=None) -> int:
+    n = PIPE.glyph_count(template, limit)
+    est = GPU_FIXED_S + n * STEPS * SEC_PER_GLYPH_STEP * REFINE_FACTOR
+    return int(min(est, GPU_MAX_S))
 
 
-@spaces.GPU(duration=_gpu_duration)
-def _gpu(name, *args):
-    if name not in GPU_OPS:
-        raise ValueError(f"unknown GPU op {name!r}")
-    return getattr(PIPE, name)(*args)
+@spaces.GPU(duration=_draw_duration)
+def _draw(refs, template, guidance, seed, limit, donor, progress=None):
+    budget = _draw_duration(refs, template, guidance, seed, limit, donor)
+    t = time.monotonic()
+    out = PIPE.draw(
+        refs, template=template, guidance=guidance, steps=STEPS, seed=seed,
+        limit=limit, donor=donor, log=log.info,
+        progress=(lambda f, m: progress(f, desc=m)) if progress else None,
+        deadline=t + budget - GPU_SAFETY_S)
+    log.info("draw: %d glyphs in %.0fs of %ds", out["glyphs"],
+             time.monotonic() - t, budget)
+    return out
 
 
 # ------------------------------------------------------------------ UI text
@@ -137,9 +157,10 @@ stroke weight and baselines are harmonized, and the outlines are traced and
 assembled into the template, so shaping (conjuncts, matras) keeps working.
 Glyphs that break a shaped cluster stay as the template's.
 
-**Draft vs full font.** A draft restyles the first 30 glyphs. Signed-in
-users can render the full font (several GPU minutes, so a PRO quota is
-recommended). GPU time is counted against *your* daily ZeroGPU quota.
+**Draft vs full font.** A draft restyles the first 30 glyphs (about a GPU
+minute). A full font takes roughly 5–25 GPU minutes depending on the
+script, so it needs sign-in and a Hugging Face PRO quota. GPU time is
+counted against *your* daily ZeroGPU quota.
 
 **Parametric axes.** Weight, counter and em-fill are geometric transforms
 applied to the finished font, so one generation gives a small family.
@@ -182,16 +203,25 @@ def _status(res: dict) -> str:
     return "✅ " + " · ".join(b for b in bits if b)
 
 
+def _from_ui(request) -> bool:
+    """The browser UI marks its calls; gradio_client / API calls don't."""
+    return (request is not None
+            and request.headers.get("x-gradio-user") == "app")
+
+
 def _run(refs, script, family, mode, guidance, seed, donor, profile,
-         progress):
+         request, progress):
     full = mode == "Full font"
-    if full and profile is None:
+    # Full fonts take several GPU minutes of the caller's ZeroGPU quota.
+    # ZeroGPU enforces that per caller (API callers pass their HF token);
+    # this check only stops anonymous browser visitors from starting a
+    # render their small quota can't cover.
+    if full and profile is None and _from_ui(request):
         raise gr.Error("Sign in with Hugging Face to render a full font.")
-    res = PIPE.restyle(
-        refs, script=script, family=family, guidance=float(guidance),
-        steps=50, seed=int(seed), limit=0 if full else DRAFT_GLYPHS,
-        donor=donor, progress=lambda f, m: progress(f, desc=m),
-        log=log.info, executor=_gpu)
+    drawn = _draw(refs, PIPE.template_for(script), float(guidance),
+                  int(seed), 0 if full else DRAFT_GLYPHS, donor, progress)
+    res = PIPE.build(drawn, family, log=log.info, gate_device="cpu",
+                     progress=lambda f, m: progress(f, desc=m))
     state = {"ttf": res["ttf"], "script": res["params"]["script"],
              "family": res["params"]["family"]}
     return (_status(res), _png(specimen_png(res["ttf"], state["script"])),
@@ -207,6 +237,12 @@ def _guard(fn):
             return fn(*a, **kw)
         except gr.Error:
             raise
+        except ZeroGPUClientError:
+            raise  # quota / duration / queue messages meant for the user
+        except ZeroGPUTaskAborted:
+            log.warning("%s: GPU task aborted", fn.__name__)
+            raise gr.Error("The GPU task ran past its time limit. "
+                           "Please retry, or try a draft.")
         except ValueError as e:
             raise gr.Error(str(e)[:300])
         except Exception:
@@ -239,6 +275,7 @@ def do_search(query, script):
 @_guard
 def do_generate(text, script, mode, guidance, seed,
                 profile: gr.OAuthProfile | None = None,
+                request: gr.Request = None,
                 progress=gr.Progress()):
     if not (text or "").strip():
         raise gr.Error("Type a description first.")
@@ -255,7 +292,7 @@ def do_generate(text, script, mode, guidance, seed,
     refs = refs_from_font(str(SEARCH.path(top["file"])))
     family = safe_family(f"Srijika {top['family']}")
     out = _run(refs, script, family, mode, guidance, seed,
-               Path(top["file"]).stem, profile, progress)
+               Path(top["file"]).stem, profile, request, progress)
     return (donor_md,) + out + (gr.update(visible=True),)
 
 
@@ -277,7 +314,7 @@ def do_restyle_upload(file, script, mode, guidance, seed,
         raise gr.Error("Unsupported file type; use ttf/otf or png/jpg.")
     family = safe_family(f"Srijika {donor or 'Logo'}")
     return _run(refs, script, family, mode, guidance, seed, donor, profile,
-                progress)
+                None, progress)
 
 
 @_guard
@@ -328,7 +365,7 @@ def _gen_controls():
         mode = gr.Radio(["Draft", "Full font"], value="Draft",
                         label="Size",
                         info=f"Draft = first {DRAFT_GLYPHS} glyphs. "
-                             "Full font needs sign-in.")
+                             "Full font: 5–25 GPU min, needs PRO.")
     with gr.Accordion("Advanced", open=False):
         with gr.Row():
             guidance = gr.Slider(1.0, 8.0, 4.5, step=0.5,
@@ -365,9 +402,11 @@ with gr.Blocks(title="Srijika: text to Indic font") as demo:
             with gr.Row():
                 w, c, e = _axes_sliders()
             ax_btn = gr.Button("Apply axes")
+        # start jobs promptly so the GPU task is requested while the
+        # caller's ZeroGPU token is fresh; ZeroGPU itself queues for GPUs
         gen_btn.click(do_generate, [txt, scr, mode, guidance, seed],
                       [donor_card, status, preview, ttf_out, state, axes_grp],
-                      api_name="generate", concurrency_limit=4)
+                      api_name="generate", concurrency_limit=16)
         ax_btn.click(do_axes, [state, w, c, e], [preview, ttf_out],
                      api_name=False)
 
