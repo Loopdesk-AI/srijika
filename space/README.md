@@ -66,4 +66,5 @@ render a full font.
   template fonts and stay under the OFL.
 
 The model weights are not distributed. Model card:
-[loopdesk-ai/srijika](https://huggingface.co/loopdesk-ai/srijika).
+[loopdesk-ai/srijika](https://huggingface.co/loopdesk-ai/srijika) ·
+Paper: [arXiv:2609.05661](https://huggingface.co/papers/2609.05661).

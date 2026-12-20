@@ -8,6 +8,7 @@ working shaping: conjuncts, matras and mark positioning.
 
 - **Try it:** [huggingface.co/spaces/anilpai/srijika](https://huggingface.co/spaces/anilpai/srijika) (ZeroGPU)
 - **Model card:** [huggingface.co/loopdesk-ai/srijika](https://huggingface.co/loopdesk-ai/srijika)
+- **Paper:** [Srijika: OpenType-Layout-Reusing Font Restyling for Nine Indic Scripts](https://arxiv.org/abs/2609.05661) (arXiv:2609.05661)
 - **Companion models:** [Lipika](https://huggingface.co/loopdesk-ai/lipika) (font
   recognition, style backbone), [Lipika-FontCLIP](https://huggingface.co/loopdesk-ai/lipika-fontclip)
   (text ↔ font retrieval)
@@ -100,5 +101,18 @@ pytest tests            # unit tests; weight tests run when SRIJIKA_WEIGHTS is s
 - **Generated fonts** are modified versions of SIL Open Font License 1.1
   template fonts and remain under the OFL (Reserved Font Names are dropped
   and the original notices are kept).
+
+## Citation
+
+```bibtex
+@misc{pai2026srijika,
+  title         = {Srijika: OpenType-Layout-Reusing Font Restyling for Nine Indic Scripts},
+  author        = {Pai, Anil},
+  year          = {2026},
+  eprint        = {2609.05661},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2609.05661}
+}
+```
 
 Copyright 2026 Loopdesk AI.

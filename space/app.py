@@ -171,7 +171,8 @@ use (CC BY-NC 4.0). For commercial use, contact
 modified versions of SIL OFL 1.1 template fonts and remain under the OFL.
 
 Model card: [loopdesk-ai/srijika](https://huggingface.co/loopdesk-ai/srijika) ·
-Code: [github.com/Loopdesk-AI/srijika](https://github.com/Loopdesk-AI/srijika).
+Code: [github.com/Loopdesk-AI/srijika](https://github.com/Loopdesk-AI/srijika) ·
+Paper: [arXiv:2609.05661](https://huggingface.co/papers/2609.05661).
 The model weights are not distributed.
 """
 
