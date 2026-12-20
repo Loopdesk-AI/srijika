@@ -6,7 +6,8 @@ TTF. Model weights are mounted read-only from a private repo and are never
 served by this app.
 """
 
-import spaces  # noqa: F401  (must come before torch initialises CUDA)
+import spaces  # must come before torch initialises CUDA
+import spaces.config
 
 import functools
 import io
@@ -18,6 +19,7 @@ import tempfile
 from pathlib import Path
 
 import gradio as gr
+import torch
 from PIL import Image
 
 from srijika.generator import BATCH
@@ -30,6 +32,27 @@ from srijika.specimen import (AXIS_RANGES, apply_axes, axes_filename,
 logging.basicConfig(level=logging.WARNING)
 log = logging.getLogger("srijika")
 log.setLevel(logging.INFO)
+
+
+def _guard_parent_cuda_queries() -> None:
+    """Transformers asks `torch.cuda.is_current_stream_capturing()` during
+    CPU inference (the FontCLIP text search). In the GPU-less ZeroGPU parent
+    that runtime query leaves the process unable to fork a working GPU
+    worker ("No CUDA GPUs are available"). Answer it in the parent only;
+    GPU workers (CUDA_VISIBLE_DEVICES set) keep the real call."""
+    if not spaces.config.Config.zero_gpu:
+        return
+    real = torch.cuda.is_current_stream_capturing
+
+    def is_current_stream_capturing():
+        if not os.environ.get("CUDA_VISIBLE_DEVICES"):
+            return False
+        return real()
+
+    torch.cuda.is_current_stream_capturing = is_current_stream_capturing
+
+
+_guard_parent_cuda_queries()
 
 DRAFT_GLYPHS = 30
 UPLOADERS = {u.strip().lower() for u in
