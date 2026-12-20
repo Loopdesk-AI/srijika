@@ -42,10 +42,11 @@ reserved maximum (up to ~38 min for the largest full fonts).
 ## API
 
 ```python
+# pip install "gradio_client>=2"
 from gradio_client import Client
 
-client = Client("anilpai/srijika")  # pass hf_token=... to use your quota
-donor, status, specimen, ttf, _, _ = client.predict(
+client = Client("anilpai/srijika")  # pass token="hf_..." to use your quota
+donor, status, specimen, ttf = client.predict(
     "a heavy rounded poster font", "devanagari", "Draft", 4.5, 7,
     api_name="/generate")
 print(status, ttf)  # ttf = local path of the downloaded font

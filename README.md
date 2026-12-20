@@ -57,10 +57,11 @@ billed as GPU time.
 ## Using the hosted model
 
 ```python
+# pip install "gradio_client>=2"
 from gradio_client import Client
 
-client = Client("anilpai/srijika")  # hf_token=... uses your ZeroGPU quota
-donor, status, specimen, ttf, _, _ = client.predict(
+client = Client("anilpai/srijika")  # token="hf_..." uses your ZeroGPU quota
+donor, status, specimen, ttf = client.predict(
     "a heavy rounded poster font", "devanagari", "Draft", 4.5, 7,
     api_name="/generate")
 ```
