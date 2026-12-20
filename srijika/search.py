@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 from . import artifacts
@@ -19,8 +20,9 @@ class DonorSearch:
         from fontrecog.fontclip.search import FontClipSearcher
 
         fc = fontclip or artifacts.fontclip_dir()
-        self._s = FontClipSearcher(fc / "index.npz", ckpt=str(fc / "adapter"),
-                                   device=device)
+        with _peft_device(device):
+            self._s = FontClipSearcher(fc / "index.npz",
+                                       ckpt=str(fc / "adapter"), device=device)
         _tensor_text_features(self._s.model)
         self.assets = assets
 
@@ -45,6 +47,26 @@ class DonorSearch:
             return None
         p = self.assets / file
         return p if p.is_file() else None
+
+
+@contextlib.contextmanager
+def _peft_device(device: str):
+    """PEFT loads adapter weights onto `infer_device()`, which is CUDA
+    whenever CUDA looks available (including ZeroGPU's emulated device at
+    startup). Keep them on the searcher's device instead."""
+    import peft.peft_model
+    import peft.utils.save_and_load
+
+    mods = [m for m in (peft.peft_model, peft.utils.save_and_load)
+            if hasattr(m, "infer_device")]
+    saved = [m.infer_device for m in mods]
+    for m in mods:
+        m.infer_device = lambda: device
+    try:
+        yield
+    finally:
+        for m, f in zip(mods, saved):
+            m.infer_device = f
 
 
 def _tensor_text_features(model) -> None:
