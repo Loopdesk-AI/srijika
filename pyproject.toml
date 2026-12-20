@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "srijika"
+version = "1.0.0"
+description = "Srijika (सृजिका) — style-conditioned glyph diffusion that restyles Indic fonts (9 scripts). Inference code; weights are hosted, not distributed."
+readme = "README.md"
+license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Anil Pai", email = "anil@loopdesk.ai" }]
+requires-python = ">=3.11"
+keywords = [
+    "font-generation", "diffusion", "indic", "typography", "devanagari",
+    "tamil", "bengali", "telugu", "kannada", "malayalam", "gujarati",
+    "gurmukhi", "odia", "fonts",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: Free for non-commercial use",
+    "Topic :: Multimedia :: Graphics",
+    "Topic :: Text Processing :: Fonts",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+# Also needs the `potrace` binary on PATH (apt/brew install potrace).
+dependencies = [
+    "torch>=2.9",
+    "diffusers==0.39.0",
+    "timm>=1.0.19",
+    "safetensors>=0.4",
+    "huggingface_hub>=0.30",
+    "numpy>=1.26",
+    "pillow>=10.0",
+    "fonttools>=4.50",
+    "freetype-py>=2.4",
+    "uharfbuzz>=0.40",
+    "skia-pathops>=0.8",
+]
+
+[project.optional-dependencies]
+# text -> donor font search (Lipika-FontCLIP)
+search = ["lipika[search]>=2.5"]
+test = ["pytest>=8"]
+
+[project.scripts]
+srijika = "srijika.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/Loopdesk-AI/srijika"
+Model = "https://huggingface.co/loopdesk-ai/srijika"
+Demo = "https://huggingface.co/spaces/anilpai/srijika"
+
+[tool.setuptools.packages.find]
+include = ["srijika*"]

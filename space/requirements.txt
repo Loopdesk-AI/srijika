@@ -1,0 +1,14 @@
+torch==2.9.1
+diffusers==0.39.0
+timm==1.0.19
+safetensors>=0.4
+numpy>=1.26
+pillow>=10.0
+fonttools>=4.50
+freetype-py>=2.4
+uharfbuzz>=0.40
+skia-pathops>=0.8
+lipika==2.5.0
+transformers>=5
+peft>=0.18
+spaces
